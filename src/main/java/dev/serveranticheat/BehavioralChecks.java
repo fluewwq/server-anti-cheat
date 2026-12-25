@@ -5,21 +5,27 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.EnderCrystal;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.player.PlayerVelocityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.potion.PotionEffectType;
 
@@ -27,6 +33,8 @@ final class BehavioralChecks implements Listener {
     private final ServerAntiCheatPlugin plugin;
     private final Map<UUID, Map<String, ArrayDeque<Long>>> actionSamples = new HashMap<>();
     private final Map<UUID, MovementSamples> movementSamples = new HashMap<>();
+    private final Map<UUID, BowShot> bowShots = new HashMap<>();
+    private final Map<UUID, Long> recentPlayerHits = new HashMap<>();
 
     BehavioralChecks(ServerAntiCheatPlugin plugin) {
         this.plugin = plugin;
@@ -54,6 +62,97 @@ final class BehavioralChecks implements Listener {
             recordRate(player, "crystal-aura", "checks.crystal-aura", 12, 2,
                     "rapid end-crystal hits");
         }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDamage(EntityDamageByEntityEvent event) {
+        Player attacker = attackingPlayer(event.getDamager());
+        if (attacker == null || event.getFinalDamage() <= 0) {
+            return;
+        }
+
+        if (event.getEntity() instanceof Player victim && attacker != victim) {
+            recentPlayerHits.put(victim.getUniqueId(), System.nanoTime());
+        }
+
+        if (event.getDamager() == attacker
+                && attacker.getInventory().getItemInMainHand().getType() == Material.MACE
+                && attacker.getFallDistance() < plugin.getConfig().getDouble(
+                        "checks.mace.minimum-smash-fall-distance", 1.5)
+                && event.getDamage() >= plugin.getConfig().getDouble(
+                        "checks.mace.suspicious-base-damage", 18.0)) {
+            plugin.recordBehaviorFlag(attacker, "mace-damage",
+                    String.format("%.1f base damage at %.2f blocks of fall",
+                            event.getDamage(), attacker.getFallDistance()));
+        }
+
+        if (event.getDamager() instanceof Projectile projectile
+                && projectile.getShooter() instanceof Player shooter) {
+            BowShot shot = bowShots.remove(projectile.getUniqueId());
+            if (shot != null && shot.shooterId.equals(shooter.getUniqueId())
+                    && shot.force <= plugin.getConfig().getDouble(
+                            "checks.bow-damage.maximum-force", 0.3)
+                    && event.getDamage() >= plugin.getConfig().getDouble(
+                            "checks.bow-damage.suspicious-base-damage", 12.0)) {
+                plugin.recordBehaviorFlag(shooter, "bow-damage",
+                        String.format("%.1f base damage from a %.2f-force shot",
+                                event.getDamage(), shot.force));
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onBowShoot(EntityShootBowEvent event) {
+        if (!(event.getEntity() instanceof Player shooter)
+                || !(event.getProjectile() instanceof AbstractArrow arrow)) {
+            return;
+        }
+        long now = System.nanoTime();
+        long maxAge = secondsToNanos(10);
+        bowShots.values().removeIf(shot -> now - shot.timestamp > maxAge);
+        bowShots.put(arrow.getUniqueId(),
+                new BowShot(shooter.getUniqueId(), event.getForce(), now));
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerVelocity(PlayerVelocityEvent event) {
+        Player victim = event.getPlayer();
+        Long lastPlayerHit = recentPlayerHits.remove(victim.getUniqueId());
+        long now = System.nanoTime();
+        if (lastPlayerHit == null || now - lastPlayerHit > secondsToNanos(1)) {
+            return;
+        }
+
+        org.bukkit.util.Vector velocity = event.getVelocity().clone();
+        double horizontalSpeed = Math.hypot(velocity.getX(), velocity.getZ());
+        if (horizontalSpeed < plugin.getConfig().getDouble(
+                "checks.velocity.minimum-horizontal-speed", 0.18)) {
+            return;
+        }
+
+        Location start = victim.getLocation().clone();
+        UUID victimId = victim.getUniqueId();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            Player onlineVictim = Bukkit.getPlayer(victimId);
+            if (onlineVictim == null || !onlineVictim.isOnline()
+                    || onlineVictim.getWorld() != start.getWorld()
+                    || isMovementExempt(onlineVictim)) {
+                return;
+            }
+
+            Location end = onlineVictim.getLocation();
+            double dx = end.getX() - start.getX();
+            double dz = end.getZ() - start.getZ();
+            double displacementAlongVelocity =
+                    (dx * velocity.getX() + dz * velocity.getZ()) / horizontalSpeed;
+            double minimumDisplacement = horizontalSpeed * plugin.getConfig().getDouble(
+                    "checks.velocity.minimum-response-ratio", 0.35);
+            if (displacementAlongVelocity < minimumDisplacement) {
+                plugin.recordBehaviorFlag(onlineVictim, "velocity",
+                        String.format("moved %.2f blocks along a %.2f horizontal velocity",
+                                displacementAlongVelocity, horizontalSpeed));
+            }
+        }, Math.max(1, plugin.getConfig().getLong("checks.velocity.sample-delay-ticks", 4)));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -140,11 +239,21 @@ final class BehavioralChecks implements Listener {
     void removePlayer(UUID playerId) {
         actionSamples.remove(playerId);
         movementSamples.remove(playerId);
+        recentPlayerHits.remove(playerId);
+        bowShots.values().removeIf(shot -> shot.shooterId.equals(playerId));
     }
 
     void clear() {
         actionSamples.clear();
         movementSamples.clear();
+        bowShots.clear();
+        recentPlayerHits.clear();
+    }
+
+    void pruneTransientState() {
+        long cutoff = System.nanoTime() - secondsToNanos(10);
+        bowShots.values().removeIf(shot -> shot.timestamp < cutoff);
+        recentPlayerHits.values().removeIf(timestamp -> timestamp < cutoff);
     }
 
     private void recordRate(
@@ -180,6 +289,16 @@ final class BehavioralChecks implements Listener {
                 || player.hasPotionEffect(PotionEffectType.SLOW_FALLING)
                 || player.getLocation().getBlock().isLiquid()
                 || player.getEyeLocation().getBlock().isLiquid();
+    }
+
+    private Player attackingPlayer(Entity damager) {
+        if (damager instanceof Player player) {
+            return player;
+        }
+        if (damager instanceof Projectile projectile && projectile.getShooter() instanceof Player player) {
+            return player;
+        }
+        return null;
     }
 
     private void prune(MovementSamples samples, long now) {
@@ -229,6 +348,9 @@ final class BehavioralChecks implements Listener {
     private static final class MovementSamples {
         private final ArrayDeque<Long> events = new ArrayDeque<>();
         private final ArrayDeque<MovementSample> movements = new ArrayDeque<>();
+    }
+
+    private record BowShot(UUID shooterId, float force, long timestamp) {
     }
 
     private record MovementSample(long timestamp, double distance, boolean airborne, boolean usingItem) {

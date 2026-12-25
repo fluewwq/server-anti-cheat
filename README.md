@@ -26,6 +26,8 @@ The flight heuristic samples movement each server tick. Sustained hovering or co
 
 Additional rate heuristics report unusually fast movement updates (timer), horizontal/airborne movement (speed/strafe), movement while using an item (no-slow), block breaking/placing, end-crystal hits, respawn-anchor interactions, and totem activations. These are rate signals, **not definitive cheat detection**; custom game mechanics and high-speed building or combat can trigger them. They're alerts-only by default (`checks.kick-violation-level: 0`). Grant `serveranticheat.bypass.fly` or `serveranticheat.bypass.movement` only to trusted players. Test all thresholds with your other plugins before enabling kicks.
 
+Additional combat heuristics check for very high mace base damage without a smash-height fall, very high arrow base damage from a low-force bow shot, and weak horizontal movement after a player-applied velocity. They send staff alerts through the same checks system and are alerts-only by default. These checks are deliberately conservative approximations: armor, enchantments, collisions, knockback resistance, custom items, and other plugins can affect the measurements. Tune them on a staging server; they cannot guarantee detection of every damage or velocity modification.
+
 No server-side plugin can reliably determine which client mod is installed. These checks are behavioral signals, not proof of Wurst, Meteor, Vape, or any other named client. Latency, accessibility tools, unusual play styles, and server conditions can affect the measurements. Tune the thresholds on a test server before enabling automatic kicks for a live community. Staff should review alerts and use `/sac check` before taking additional action.
 
 Defaults are intentionally conservative. The detector requires a sustained, unusually fast stream of highly accurate attacks. It does not claim to detect every cheat or guarantee zero false positives.
@@ -133,6 +135,16 @@ checks:
   auto-totem:
     window-seconds: 30
     max-events: 3
+  velocity:
+    sample-delay-ticks: 4
+    minimum-horizontal-speed: 0.18
+    minimum-response-ratio: 0.35
+  mace:
+    minimum-smash-fall-distance: 1.5
+    suspicious-base-damage: 18.0
+  bow-damage:
+    maximum-force: 0.3
+    suspicious-base-damage: 12.0
 ```
 
 - Raise the minimum CPS or accurate-hit ratio to reduce alerts; lower them for a more sensitive detector.

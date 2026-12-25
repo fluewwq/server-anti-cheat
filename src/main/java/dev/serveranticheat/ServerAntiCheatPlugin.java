@@ -43,6 +43,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
             initializeFlyState(player);
         }
         getServer().getScheduler().runTaskTimer(this, this::sampleFlight, 1L, 1L);
+        getServer().getScheduler().runTaskTimer(this, behavioralChecks::pruneTransientState, 200L, 200L);
         getLogger().info("Enabled. Combat heuristics and staff alerts are active.");
     }
 

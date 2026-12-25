@@ -42,3 +42,13 @@ checks:
   auto-totem:
     window-seconds: 30
     max-events: 3
+  velocity:
+    sample-delay-ticks: 4
+    minimum-horizontal-speed: 0.18
+    minimum-response-ratio: 0.35
+  mace:
+    minimum-smash-fall-distance: 1.5
+    suspicious-base-damage: 18.0
+  bow-damage:
+    maximum-force: 0.3
+    suspicious-base-damage: 12.0
