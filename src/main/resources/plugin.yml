@@ -1,0 +1,24 @@
+name: ServerAntiCheat
+version: '${project.version}'
+main: dev.serveranticheat.ServerAntiCheatPlugin
+api-version: '1.21.11'
+description: Lightweight combat checks and staff alerts for Paper servers.
+author: fluewwq
+commands:
+  sac:
+    description: ServerAntiCheat moderation commands.
+    usage: /sac <alerts|check|reload>
+    aliases: [serveranticheat]
+permissions:
+  serveranticheat.alerts:
+    description: Receive ServerAntiCheat detection alerts.
+    default: op
+  serveranticheat.admin:
+    description: View violation levels and reload ServerAntiCheat.
+    default: op
+  serveranticheat.bypass.fly:
+    description: Exempt a player from the flight heuristic.
+    default: false
+  serveranticheat.bypass.movement:
+    description: Exempt a player from movement rate heuristics.
+    default: false

@@ -1,0 +1,44 @@
+combat:
+  window-seconds: 3
+  minimum-attacks: 12
+  minimum-cps: 8.0
+  maximum-aim-angle-degrees: 2.0
+  minimum-accurate-ratio: 0.95
+  flag-cooldown-seconds: 5
+  kick-violation-level: 3
+fly:
+  hover-ticks: 12
+  upward-ticks: 15
+  maximum-hover-delta: 0.005
+  minimum-upward-delta: 0.025
+  flag-cooldown-seconds: 5
+  kick-violation-level: 2
+  bypass-permission-enabled: true
+checks:
+  flag-cooldown-seconds: 8
+  kick-violation-level: 0
+  timer:
+    window-seconds: 2
+    max-move-events: 50
+  speed:
+    window-seconds: 1.5
+    max-blocks-per-second: 12.0
+  strafe:
+    max-air-blocks-per-second: 10.0
+  no-slow:
+    max-blocks-per-second: 8.0
+  fast-break:
+    window-seconds: 2
+    max-events: 15
+  fast-place:
+    window-seconds: 2
+    max-events: 24
+  crystal-aura:
+    window-seconds: 2
+    max-events: 12
+  auto-anchor:
+    window-seconds: 2
+    max-events: 8
+  auto-totem:
+    window-seconds: 30
+    max-events: 3
