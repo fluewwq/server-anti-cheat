@@ -26,8 +26,10 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerVelocityEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.util.BoundingBox;
 
 final class BehavioralChecks implements Listener {
     private final ServerAntiCheatPlugin plugin;
@@ -53,6 +55,23 @@ final class BehavioralChecks implements Listener {
         if (event.getPlayer().getGameMode() != GameMode.CREATIVE) {
             recordRate(event.getPlayer(), "fast-place", "checks.fast-place", 24, 2,
                     "rapid block placement");
+            Player player = event.getPlayer();
+            if (!player.hasPermission("serveranticheat.bypass.movement")
+                    && !player.isOnGround()
+                    && event.getBlockPlaced().getY() <= player.getLocation().getBlockY() - 1) {
+                recordRate(player, "scaffold", "checks.scaffold", 4, 3,
+                        "placing blocks beneath the player while airborne");
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onInventoryClick(InventoryClickEvent event) {
+        if (event.getWhoClicked() instanceof Player player
+                && player.getGameMode() != GameMode.CREATIVE
+                && !player.hasPermission("serveranticheat.bypass.movement")) {
+            recordRate(player, "inventory-automation", "checks.inventory-automation", 60, 2,
+                    "unusually rapid inventory clicks");
         }
     }
 
@@ -69,6 +88,24 @@ final class BehavioralChecks implements Listener {
         Player attacker = attackingPlayer(event.getDamager());
         if (attacker == null || event.getFinalDamage() <= 0) {
             return;
+        }
+
+        if (event.getDamager() == attacker
+                && event.getEntity() instanceof Player victim
+                && attacker.getGameMode() != GameMode.CREATIVE
+                && !attacker.hasPermission("serveranticheat.bypass.combat")) {
+            BoundingBox box = victim.getBoundingBox();
+            Location eye = attacker.getEyeLocation();
+            double distance = BehaviorMetrics.distanceToBox(
+                    eye.getX(), eye.getY(), eye.getZ(),
+                    box.getMinX(), box.getMinY(), box.getMinZ(),
+                    box.getMaxX(), box.getMaxY(), box.getMaxZ());
+            double reachLimit = plugin.getConfig().getDouble("checks.reach.max-distance", 3.4);
+            if (distance > reachLimit) {
+                plugin.recordBehaviorFlag(attacker, "reach",
+                        String.format("%.2f blocks to target hitbox (limit %.2f)",
+                                distance, reachLimit));
+            }
         }
 
         if (event.getEntity() instanceof Player victim && attacker != victim) {
@@ -195,23 +232,25 @@ final class BehavioralChecks implements Listener {
         double dx = to.getX() - from.getX();
         double dz = to.getZ() - from.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
-        if (distance < 0.0001) {
-            return;
-        }
 
         long now = System.nanoTime();
         MovementSamples samples = movementSamples.computeIfAbsent(
                 player.getUniqueId(), ignored -> new MovementSamples());
         samples.events.addLast(now);
-        samples.movements.addLast(new MovementSample(now, distance, !player.isOnGround(), player.isHandRaised()));
         prune(samples, now);
 
         int timerLimit = plugin.getConfig().getInt("checks.timer.max-move-events", 50);
         long timerWindow = secondsToNanos(plugin.getConfig().getDouble("checks.timer.window-seconds", 2));
-        if (countWithin(samples.events, now, timerWindow) >= Math.max(1, timerLimit)) {
-            recordRate(player, "timer", "checks.timer", Math.max(1, timerLimit), 2,
-                    "excessive movement updates");
+        int movementEvents = countWithin(samples.events, now, timerWindow);
+        if (movementEvents >= Math.max(1, timerLimit)) {
+            plugin.recordBehaviorFlag(player, "timer",
+                    movementEvents + " movement updates in "
+                            + timerWindow / 1_000_000_000.0 + "s");
         }
+        if (distance < 0.0001) {
+            return;
+        }
+        samples.movements.addLast(new MovementSample(now, distance, !player.isOnGround(), player.isHandRaised()));
 
         long speedWindow = secondsToNanos(plugin.getConfig().getDouble("checks.speed.window-seconds", 1.5));
         double speed = blocksPerSecond(samples.movements, now, speedWindow, false, false);

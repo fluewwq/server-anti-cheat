@@ -28,6 +28,8 @@ Additional rate heuristics report unusually fast movement updates (timer), horiz
 
 Additional combat heuristics check for very high mace base damage without a smash-height fall, very high arrow base damage from a low-force bow shot, and weak horizontal movement after a player-applied velocity. They send staff alerts through the same checks system and are alerts-only by default. These checks are deliberately conservative approximations: armor, enchantments, collisions, knockback resistance, custom items, and other plugins can affect the measurements. Tune them on a staging server; they cannot guarantee detection of every damage or velocity modification.
 
+Other checks cover long reach against players (distance to the target hitbox), unusually regular high-rate landed hits (autoclicker signal), rapid hits across several player targets (multi-target aura signal), airborne block placement beneath the player (scaffold signal), and very rapid inventory clicks. These are alerts, not proof: lag, combat, parkour, and accessibility tools can produce similar behavior.
+
 No server-side plugin can reliably determine which client mod is installed. These checks are behavioral signals, not proof of Wurst, Meteor, Vape, or any other named client. Latency, accessibility tools, unusual play styles, and server conditions can affect the measurements. Tune the thresholds on a test server before enabling automatic kicks for a live community. Staff should review alerts and use `/sac check` before taking additional action.
 
 Defaults are intentionally conservative. The detector requires a sustained, unusually fast stream of highly accurate attacks. It does not claim to detect every cheat or guarantee zero false positives.
@@ -145,6 +147,19 @@ checks:
   bow-damage:
     maximum-force: 0.3
     suspicious-base-damage: 12.0
+  reach:
+    max-distance: 3.4
+  autoclicker:
+    minimum-attacks: 16
+    maximum-interval-variation: 0.02
+  multi-target-aura:
+    minimum-targets: 3
+  scaffold:
+    window-seconds: 3
+    max-events: 4
+  inventory-automation:
+    window-seconds: 2
+    max-events: 60
 ```
 
 - Raise the minimum CPS or accurate-hit ratio to reduce alerts; lower them for a more sensitive detector.
@@ -156,4 +171,20 @@ checks:
 
 ## Limitations
 
-The plugin checks events available through Paper's API; it is not a packet-level replacement for a mature anti-cheat such as Grim. Paper events cannot reliably detect no-fall, anti-hunger, no-push, or every no-slow/strafe implementation, nor can totem/anchor event rates prove automation. This plugin does not identify client software, guarantee detection, or detect all forms of combat cheating. Keep Paper and ViaVersion updated, test configuration changes on a staging server, and do not treat a single heuristic alert as definitive proof.
+This is a best-effort collection of Paper-event heuristics, **not an exhaustive anti-cheat and not a packet-level replacement for a mature anti-cheat such as Grim**. Paper does not expose enough trustworthy client movement/packet data here to reliably detect no-fall, anti-hunger, no-push, timer packet manipulation, every strafe/no-slow implementation, inventory automation, or all forms of aim assistance. Rate and damage anomalies do not identify the cheat that caused them. Block ESP protection comes from Paper Anti-Xray configuration, not this plugin. The plugin cannot identify client software or guarantee detection. Do not treat a single heuristic alert as proof; test thresholds with your server version, latency, plugins, and game modes before enabling kicks.
+
+## Checks and local tests
+
+The configured checks include melee aim/rate, flight, speed, airborne strafe, no-slow movement, timer-like movement update rate, reach, autoclicker timing, multi-target combat, scaffold-like placement, rapid breaking/placing, inventory click rate, crystal/anchor/totem rates, velocity response, mace damage, and bow damage. Each is a behavioral signal with known blind spots and false-positive risks.
+
+Run the dependency-free math tests with:
+
+```sh
+./scripts/test-behavior-metrics.sh
+```
+
+Run the full build and CI verification with:
+
+```sh
+mvn verify
+```

@@ -22,3 +22,6 @@ permissions:
   serveranticheat.bypass.movement:
     description: Exempt a player from movement rate heuristics.
     default: false
+  serveranticheat.bypass.combat:
+    description: Exempt a player from combat range heuristics.
+    default: false

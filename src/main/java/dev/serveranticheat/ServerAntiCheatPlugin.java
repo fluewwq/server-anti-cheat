@@ -21,6 +21,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.util.Vector;
@@ -66,7 +67,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
 
         double aimAngle = Math.toDegrees(attacker.getEyeLocation().getDirection().angle(toTarget));
         CombatState state = combatStates.computeIfAbsent(attacker.getUniqueId(), ignored -> new CombatState());
-        state.samples.addLast(new AttackSample(now, aimAngle));
+        state.samples.addLast(new AttackSample(now, aimAngle, target.getUniqueId()));
 
         long windowMillis = Math.max(1, getConfig().getLong("combat.window-seconds", 3)) * 1000;
         while (!state.samples.isEmpty() && now - state.samples.peekFirst().timestamp() > windowMillis) {
@@ -88,6 +89,18 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
     @EventHandler
     public void onPlayerJoin(PlayerJoinEvent event) {
         initializeFlyState(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onPlayerTeleport(PlayerTeleportEvent event) {
+        FlyState state = flyStates.computeIfAbsent(event.getPlayer().getUniqueId(), ignored -> new FlyState());
+        Location destination = event.getTo();
+        if (destination != null) {
+            state.previousLocation = destination.clone();
+        }
+        state.lastGroundedLocation = null;
+        state.hoverTicks = 0;
+        state.upwardTicks = 0;
     }
 
     private void initializeFlyState(Player player) {
@@ -215,6 +228,30 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
         double cps = (state.samples.size() - 1) * 1000.0 / elapsedMillis;
         if (cps < getConfig().getDouble("combat.minimum-cps", 8.0)) {
             return;
+        }
+
+        int autoclickerMinimumAttacks = Math.max(4,
+                getConfig().getInt("checks.autoclicker.minimum-attacks", 16));
+        if (state.samples.size() >= autoclickerMinimumAttacks) {
+            long[] timestamps = state.samples.stream().mapToLong(AttackSample::timestamp).toArray();
+            double intervalVariation = BehaviorMetrics.intervalCoefficientOfVariation(timestamps);
+            if (intervalVariation <= getConfig().getDouble(
+                    "checks.autoclicker.maximum-interval-variation", 0.02)) {
+                recordBehaviorFlag(attacker, "autoclicker",
+                        String.format("%.3f interval variation across %d hits",
+                                intervalVariation, timestamps.length));
+            }
+        }
+
+        long minimumTargets = Math.max(2, getConfig().getLong(
+                "checks.multi-target-aura.minimum-targets", 3));
+        long distinctTargets = state.samples.stream()
+                .map(AttackSample::targetId)
+                .distinct()
+                .count();
+        if (distinctTargets >= minimumTargets) {
+            recordBehaviorFlag(attacker, "multi-target-aura",
+                    distinctTargets + " distinct player targets in the combat window");
         }
 
         double maximumAngle = getConfig().getDouble("combat.maximum-aim-angle-degrees", 2.0);
@@ -378,6 +415,6 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
         private long lastFlagAt;
     }
 
-    private record AttackSample(long timestamp, double aimAngle) {
+    private record AttackSample(long timestamp, double aimAngle, UUID targetId) {
     }
 }
