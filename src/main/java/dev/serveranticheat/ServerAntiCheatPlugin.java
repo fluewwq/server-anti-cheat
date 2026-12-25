@@ -237,7 +237,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
             double intervalVariation = BehaviorMetrics.intervalCoefficientOfVariation(timestamps);
             if (intervalVariation <= getConfig().getDouble(
                     "checks.autoclicker.maximum-interval-variation", 0.02)) {
-                recordBehaviorFlag(attacker, "autoclicker",
+                recordBehaviorFlag(player, "autoclicker",
                         String.format("%.3f interval variation across %d hits",
                                 intervalVariation, timestamps.length));
             }
@@ -250,7 +250,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
                 .distinct()
                 .count();
         if (distinctTargets >= minimumTargets) {
-            recordBehaviorFlag(attacker, "multi-target-aura",
+            recordBehaviorFlag(player, "multi-target-aura",
                     distinctTargets + " distinct player targets in the combat window");
         }
 
