@@ -36,7 +36,7 @@ final class BehavioralChecks implements Listener {
     public void onBlockBreak(BlockBreakEvent event) {
         if (event.getPlayer().getGameMode() != GameMode.CREATIVE) {
             recordRate(event.getPlayer(), "fast-break", "checks.fast-break", 15, 2,
-                    "15+ blocks broken within 2 seconds");
+                    "rapid block breaking");
         }
     }
 
@@ -44,7 +44,7 @@ final class BehavioralChecks implements Listener {
     public void onBlockPlace(BlockPlaceEvent event) {
         if (event.getPlayer().getGameMode() != GameMode.CREATIVE) {
             recordRate(event.getPlayer(), "fast-place", "checks.fast-place", 24, 2,
-                    "24+ blocks placed within 2 seconds");
+                    "rapid block placement");
         }
     }
 
@@ -52,7 +52,7 @@ final class BehavioralChecks implements Listener {
     public void onCrystalAttack(EntityDamageByEntityEvent event) {
         if (event.getDamager() instanceof Player player && event.getEntity() instanceof EnderCrystal) {
             recordRate(player, "crystal-aura", "checks.crystal-aura", 12, 2,
-                    "12+ end crystals hit within 2 seconds");
+                    "rapid end-crystal hits");
         }
     }
 
@@ -63,7 +63,7 @@ final class BehavioralChecks implements Listener {
                 && event.getAction().isRightClick()
                 && event.getHand() == EquipmentSlot.HAND) {
             recordRate(event.getPlayer(), "auto-anchor", "checks.auto-anchor", 8, 2,
-                    "8+ respawn-anchor interactions within 2 seconds");
+                    "rapid respawn-anchor interactions");
         }
     }
 
@@ -71,7 +71,7 @@ final class BehavioralChecks implements Listener {
     public void onTotemUse(EntityResurrectEvent event) {
         if (event.getEntity() instanceof Player player) {
             recordRate(player, "auto-totem", "checks.auto-totem", 3, 30,
-                    "3+ totem activations within 30 seconds");
+                    "repeated totem activations");
         }
     }
 
@@ -162,7 +162,8 @@ final class BehavioralChecks implements Listener {
             samples.removeFirst();
         }
         if (samples.size() >= limit) {
-            plugin.recordBehaviorFlag(player, check, evidence);
+            plugin.recordBehaviorFlag(player, check, evidence + " (" + samples.size()
+                    + " events in " + windowNanos / 1_000_000_000.0 + "s)");
         }
     }
 

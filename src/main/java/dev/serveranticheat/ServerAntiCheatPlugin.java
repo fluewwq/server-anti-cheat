@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
@@ -331,10 +332,14 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
             FlyState flyState = flyStates.get(target.getUniqueId());
             int combatViolationLevel = state == null ? 0 : state.violationLevel;
             int flyViolationLevel = flyState == null ? 0 : flyState.violationLevel;
-            int behaviorViolationLevel = behaviorViolations.getOrDefault(target.getUniqueId(), Map.of())
-                    .values().stream().mapToInt(violation -> violation.violationLevel).sum();
+            StringJoiner behaviorSummary = new StringJoiner(", ");
+            behaviorViolations.getOrDefault(target.getUniqueId(), Map.of()).entrySet().stream()
+                    .sorted(Map.Entry.comparingByKey())
+                    .forEach(entry -> behaviorSummary.add(
+                            entry.getKey() + "=" + entry.getValue().violationLevel));
+            String otherChecks = behaviorSummary.length() == 0 ? "none" : behaviorSummary.toString();
             sender.sendMessage("§e" + target.getName() + " VL — combat: §f" + combatViolationLevel
-                    + "§e, fly: §f" + flyViolationLevel + "§e, other checks: §f" + behaviorViolationLevel);
+                    + "§e, fly: §f" + flyViolationLevel + "§e, checks: §f" + otherChecks);
             return true;
         }
 

@@ -35,7 +35,7 @@ Defaults are intentionally conservative. The detector requires a sustained, unus
 | Command | Description | Permission |
 | --- | --- | --- |
 | `/sac alerts` | Toggle your live detection alerts (on by default) | `serveranticheat.alerts` |
-| `/sac check <player>` | View a player's combat, flight, and other-check violation levels | `serveranticheat.admin` |
+| `/sac check <player>` | View a player's combat, flight, and per-check violation levels | `serveranticheat.admin` |
 | `/sac reload` | Reload `config.yml` | `serveranticheat.admin` |
 
 The command has the alias `/serveranticheat`. Operators receive the admin and alert permissions by default.
