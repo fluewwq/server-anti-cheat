@@ -1,6 +1,17 @@
-# Server Anti-Cheat
+# Aegis Anti-Cheat Suite
 
-A lightweight Paper anti-cheat plugin with configurable combat and flight heuristics, staff alerts, moderation commands, and setup guidance for Paper's built-in anti-xray.
+A modular Paper anti-cheat plugin suite with configurable behavior heuristics, staff alerts, moderation commands, and automatic setup of Paper's built-in Anti-Xray.
+
+## Suite modules
+
+The modules ship together in **one plugin jar** so installing and updating the suite stays simple:
+
+- **Aegis Vanguard** — melee aim/rate, reach, autoclicker timing, target-switching, mace/bow damage, and velocity-response signals.
+- **Aegis Warden** — flight setback plus movement, speed, airborne movement, timer-like event rate, and item-use movement signals.
+- **Aegis Veil** — merges Paper Anti-Xray settings into `config/paper-world-defaults.yml`; this uses Paper's native chunk obfuscation, not a separately bundled anti-xray engine.
+- **Aegis Bastion** — block action, scaffold-like placement, inventory, crystal, anchor, totem signals and staff alerts/moderation commands.
+
+These are named feature modules, not four separate plugin jars.
 
 ## Compatibility
 
@@ -16,7 +27,7 @@ Build the plugin with Maven:
 mvn package
 ```
 
-Copy `target/server-anti-cheat-1.0.0.jar` to the server's `plugins/` directory, then restart Paper. The plugin creates `plugins/ServerAntiCheat/config.yml` on first startup.
+Copy `target/server-anti-cheat-1.0.0.jar` to the server's `plugins/` directory, then start Paper. It creates `plugins/ServerAntiCheat/config.yml` on first startup. Aegis Veil will safely merge Anti-Xray settings into Paper's generated `config/paper-world-defaults.yml`, preserving unrelated settings and creating `paper-world-defaults.yml.aegis-backup` before its first edit. **Restart Paper once after the first configuration update** so Paper loads the new world defaults. The plugin does not download, install, or replace Paper itself.
 
 ## Combat checks
 
@@ -40,57 +51,29 @@ Defaults are intentionally conservative. The detector requires a sustained, unus
 | --- | --- | --- |
 | `/sac alerts` | Toggle your live detection alerts (on by default) | `serveranticheat.alerts` |
 | `/sac check <player>` | View a player's combat, flight, and per-check violation levels | `serveranticheat.admin` |
+| `/sac modules` | Show suite modules | none |
+| `/sac xray [install]` | Merge Paper Anti-Xray world defaults | `serveranticheat.admin` |
 | `/sac reload` | Reload `config.yml` | `serveranticheat.admin` |
 
-The command has the alias `/serveranticheat`. Operators receive the admin and alert permissions by default.
+The command has the aliases `/aegis` and `/serveranticheat`. Operators receive the admin and alert permissions by default.
 
-## X-ray protection
+## Aegis Veil: automatic X-ray setup
 
-Block ESP that relies on seeing hidden ores is countered by Paper's server-side anti-xray obfuscation: it substitutes configured hidden blocks in data sent to clients, so the client does not receive those ore locations to render. This is prevention, not reliable identification of a particular ESP mod. In `config/paper-world-defaults.yml` (or the relevant per-world `paper-world.yml`), configure the `world-settings.default.anti-xray` section. For example:
+At startup, Aegis Veil safely edits the Paper-generated `config/paper-world-defaults.yml` under the root `anticheat.anti-xray` section. It enables engine mode 2, disables the permission bypass, enables commonly mined overworld and Nether ores as hidden blocks, and ensures normal stone/deepslate/netherrack replacements. It updates only those settings, keeps existing unrelated keys and comments, and backs up the original file before its first edit. The automatic settings target Paper's world defaults; world-specific overrides may still need updating individually.
 
-```yaml
-world-settings:
-  default:
-    anti-xray:
-      enabled: true
-      engine-mode: 2
-      max-block-height: 64
-      update-radius: 2
-      lava-obscures: false
-      use-permission: false
-      hidden-blocks:
-        - diamond_ore
-        - deepslate_diamond_ore
-        - emerald_ore
-        - deepslate_emerald_ore
-        - gold_ore
-        - deepslate_gold_ore
-        - iron_ore
-        - deepslate_iron_ore
-        - copper_ore
-        - deepslate_copper_ore
-        - coal_ore
-        - deepslate_coal_ore
-        - lapis_ore
-        - deepslate_lapis_ore
-        - redstone_ore
-        - deepslate_redstone_ore
-        - ancient_debris
-        - nether_gold_ore
-        - nether_quartz_ore
-      replacement-blocks:
-        - stone
-        - deepslate
-        - netherrack
-```
+Configure `xray.auto-configure-paper: false` to disable automatic file edits. `/sac xray install` reapplies the managed settings and reports any error. Configure `xray.max-block-height` as a positive multiple of 16. The managed `use-permission: false` setting means even players with Paper's Anti-Xray bypass permission do not bypass obfuscation.
 
-Merge the settings into Paper's generated file rather than replacing it. Adjust `max-block-height` for your world and confirm block names against the [Paper Anti-Xray documentation](https://docs.papermc.io/paper/anti-xray/) when updating Paper. Restart the server after changing world settings. The plugin does not modify Paper's world files.
+Paper Anti-Xray prevents common ore ESP by obfuscating chunk data before it reaches clients; it cannot protect every block or defeat every inference method, such as locating ores by mining patterns or exploiting unrelated server/client bugs. Read Paper's [Anti-Xray documentation](https://docs.papermc.io/paper/anti-xray/) before customizing it. Aegis Veil requires Paper; it cannot provide this feature on Spigot or another server implementation.
 
 ## Configuration
 
 `plugins/ServerAntiCheat/config.yml`:
 
 ```yaml
+xray:
+  auto-configure-paper: true
+  max-block-height: 320
+
 combat:
   window-seconds: 3
   minimum-attacks: 12
@@ -171,7 +154,7 @@ checks:
 
 ## Limitations
 
-This is a best-effort collection of Paper-event heuristics, **not an exhaustive anti-cheat and not a packet-level replacement for a mature anti-cheat such as Grim**. Paper does not expose enough trustworthy client movement/packet data here to reliably detect no-fall, anti-hunger, no-push, timer packet manipulation, every strafe/no-slow implementation, inventory automation, or all forms of aim assistance. Rate and damage anomalies do not identify the cheat that caused them. Block ESP protection comes from Paper Anti-Xray configuration, not this plugin. The plugin cannot identify client software or guarantee detection. Do not treat a single heuristic alert as proof; test thresholds with your server version, latency, plugins, and game modes before enabling kicks.
+This is a best-effort collection of Paper-event heuristics, **not an exhaustive anti-cheat and not a packet-level replacement for a mature anti-cheat such as Grim**. Paper does not expose enough trustworthy client movement/packet data here to reliably detect no-fall, anti-hunger, no-push, timer packet manipulation, every strafe/no-slow implementation, inventory automation, or all forms of aim assistance. Rate and damage anomalies do not identify the cheat that caused them. Paper Anti-Xray helps prevent common ore ESP, but it does not block every form of ESP or X-ray inference. The plugin cannot identify client software or guarantee protection from every cheat. Do not treat a single heuristic alert as proof; test thresholds with your server version, latency, plugins, and game modes before enabling kicks.
 
 ## Checks and local tests
 

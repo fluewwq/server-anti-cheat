@@ -9,8 +9,8 @@
     <version>1.0.0</version>
     <packaging>jar</packaging>
 
-    <name>ServerAntiCheat</name>
-    <description>A lightweight Paper combat anti-cheat.</description>
+    <name>Aegis Anti-Cheat Suite</name>
+    <description>A modular Paper anti-cheat suite with configurable checks and Paper Anti-Xray setup.</description>
 
     <properties>
         <maven.compiler.release>21</maven.compiler.release>

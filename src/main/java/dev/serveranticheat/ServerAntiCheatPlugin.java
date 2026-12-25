@@ -1,5 +1,7 @@
 package dev.serveranticheat;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -32,10 +34,16 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
     private final Map<UUID, Map<String, BehaviorViolation>> behaviorViolations = new HashMap<>();
     private final Set<UUID> mutedAlerts = new HashSet<>();
     private BehavioralChecks behavioralChecks;
+    private String xrayInstallStatus = "Not yet configured.";
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        if (getConfig().getBoolean("xray.auto-configure-paper", true)) {
+            installPaperAntiXray();
+        } else {
+            xrayInstallStatus = "Automatic Paper configuration is disabled.";
+        }
         getServer().getPluginManager().registerEvents(this, this);
         behavioralChecks = new BehavioralChecks(this);
         getServer().getPluginManager().registerEvents(behavioralChecks, this);
@@ -45,7 +53,33 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
         }
         getServer().getScheduler().runTaskTimer(this, this::sampleFlight, 1L, 1L);
         getServer().getScheduler().runTaskTimer(this, behavioralChecks::pruneTransientState, 200L, 200L);
-        getLogger().info("Enabled. Combat heuristics and staff alerts are active.");
+        getLogger().info("Aegis suite enabled: Vanguard (combat), Warden (movement), "
+                + "Veil (Paper Anti-Xray), and Bastion (behavior alerts).");
+    }
+
+    private void installPaperAntiXray() {
+        Path worldDefaults = getDataFolder().toPath().getParent().getParent()
+                .resolve("config")
+                .resolve("paper-world-defaults.yml");
+        try {
+            PaperAntiXrayInstaller.InstallResult result = PaperAntiXrayInstaller.install(
+                    worldDefaults, getConfig().getInt("xray.max-block-height", 320));
+            xrayInstallStatus = result.message();
+            if (!result.available()) {
+                getLogger().warning(result.message());
+                return;
+            }
+            if (result.changed()) {
+                getLogger().warning(result.message()
+                        + " Backup: " + result.backup()
+                        + ". Restart Paper to activate it for all worlds.");
+            } else {
+                getLogger().info(result.message());
+            }
+        } catch (IOException exception) {
+            xrayInstallStatus = "Paper configuration update failed: " + exception.getMessage();
+            getLogger().severe(xrayInstallStatus);
+        }
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -326,6 +360,9 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
 
     private void reloadSettings() {
         reloadConfig();
+        if (getConfig().getBoolean("xray.auto-configure-paper", true)) {
+            installPaperAntiXray();
+        }
         combatStates.clear();
         behaviorViolations.clear();
         behavioralChecks.clear();
@@ -337,6 +374,27 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
 
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
+        if (args.length == 1 && args[0].equalsIgnoreCase("modules")) {
+            sender.sendMessage("§6Aegis modules: §fVanguard §7(combat), §fWarden §7(movement), "
+                    + "§fVeil §7(Paper Anti-Xray), §fBastion §7(behavior alerts)");
+            return true;
+        }
+
+        if ((args.length == 1 || args.length == 2)
+                && args[0].equalsIgnoreCase("xray")
+                && (args.length == 1 || args[1].equalsIgnoreCase("install"))) {
+            if (!sender.hasPermission("serveranticheat.admin")) {
+                sender.sendMessage("§cYou do not have permission to configure Paper Anti-Xray.");
+                return true;
+            }
+            installPaperAntiXray();
+            sender.sendMessage("§eAegis Veil: " + xrayInstallStatus);
+            if (xrayInstallStatus.contains("updated")) {
+                sender.sendMessage("§eRestart Paper to activate the updated world defaults.");
+            }
+            return true;
+        }
+
         if (args.length == 1 && args[0].equalsIgnoreCase("alerts")) {
             if (!(sender instanceof Player player)) {
                 sender.sendMessage("Only players can toggle personal alerts.");
@@ -391,7 +449,8 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
             return true;
         }
 
-        sender.sendMessage("§eUsage: /sac alerts | /sac check <player> | /sac reload");
+        sender.sendMessage("§eUsage: /sac modules | /sac xray [install] | /sac alerts "
+                + "| /sac check <player> | /sac reload");
         return true;
     }
 

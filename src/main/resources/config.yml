@@ -6,6 +6,9 @@ combat:
   minimum-accurate-ratio: 0.95
   flag-cooldown-seconds: 5
   kick-violation-level: 3
+xray:
+  auto-configure-paper: true
+  max-block-height: 320
 fly:
   hover-ticks: 12
   upward-ticks: 15
