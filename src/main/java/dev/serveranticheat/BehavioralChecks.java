@@ -19,6 +19,7 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
 import org.bukkit.event.entity.EntityResurrectEvent;
@@ -37,31 +38,37 @@ final class BehavioralChecks implements Listener {
     private final Map<UUID, MovementSamples> movementSamples = new HashMap<>();
     private final Map<UUID, BowShot> bowShots = new HashMap<>();
     private final Map<UUID, Long> recentPlayerHits = new HashMap<>();
+    private final Map<UUID, Integer> waterWalkTicks = new HashMap<>();
+    private final Map<UUID, Integer> spiderTicks = new HashMap<>();
 
     BehavioralChecks(ServerAntiCheatPlugin plugin) {
         this.plugin = plugin;
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
-        if (event.getPlayer().getGameMode() != GameMode.CREATIVE) {
-            recordRate(event.getPlayer(), "fast-break", "checks.fast-break", 15, 2,
-                    "rapid block breaking");
+        Player player = event.getPlayer();
+        if (player.getGameMode() != GameMode.CREATIVE
+                && exceedsRate(player, "fast-break", "checks.fast-break", 15, 2)) {
+            event.setCancelled(true);
+            plugin.recordBehaviorFlag(player, "fast-break", "mining rate exceeded configured limit");
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
-        if (event.getPlayer().getGameMode() != GameMode.CREATIVE) {
-            recordRate(event.getPlayer(), "fast-place", "checks.fast-place", 24, 2,
-                    "rapid block placement");
-            Player player = event.getPlayer();
-            if (!player.hasPermission("serveranticheat.bypass.movement")
-                    && !player.isOnGround()
-                    && event.getBlockPlaced().getY() <= player.getLocation().getBlockY() - 1) {
-                recordRate(player, "scaffold", "checks.scaffold", 4, 3,
-                        "placing blocks beneath the player while airborne");
-            }
+        Player player = event.getPlayer();
+        if (player.getGameMode() != GameMode.CREATIVE
+                && exceedsRate(player, "fast-place", "checks.fast-place", 24, 2)) {
+            event.setCancelled(true);
+            plugin.recordBehaviorFlag(player, "fast-place", "placement rate exceeded configured limit");
+            return;
+        }
+        if (!player.hasPermission("serveranticheat.bypass.movement")
+                && !player.isOnGround()
+                && event.getBlockPlaced().getY() <= player.getLocation().getBlockY() - 1) {
+            recordRate(player, "scaffold", "checks.scaffold", 4, 3,
+                    "placing blocks beneath the player while airborne");
         }
     }
 
@@ -83,29 +90,28 @@ final class BehavioralChecks implements Listener {
         }
     }
 
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onReach(EntityDamageByEntityEvent event) {
+        if (!(event.getDamager() instanceof Player attacker)
+                || !(event.getEntity() instanceof Player target)
+                || attacker.hasPermission("serveranticheat.bypass.combat")
+                || attacker.getGameMode() == GameMode.CREATIVE) {
+            return;
+        }
+        double distance = distanceToTargetBox(attacker, target);
+        double reachLimit = plugin.getConfig().getDouble("checks.reach.max-distance", 3.4);
+        if (distance > reachLimit) {
+            event.setCancelled(true);
+            plugin.recordBehaviorFlag(attacker, "reach",
+                    String.format("%.2f blocks to target hitbox (limit %.2f)", distance, reachLimit));
+        }
+    }
+
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onDamage(EntityDamageByEntityEvent event) {
         Player attacker = attackingPlayer(event.getDamager());
         if (attacker == null || event.getFinalDamage() <= 0) {
             return;
-        }
-
-        if (event.getDamager() == attacker
-                && event.getEntity() instanceof Player victim
-                && attacker.getGameMode() != GameMode.CREATIVE
-                && !attacker.hasPermission("serveranticheat.bypass.combat")) {
-            BoundingBox box = victim.getBoundingBox();
-            Location eye = attacker.getEyeLocation();
-            double distance = BehaviorMetrics.distanceToBox(
-                    eye.getX(), eye.getY(), eye.getZ(),
-                    box.getMinX(), box.getMinY(), box.getMinZ(),
-                    box.getMaxX(), box.getMaxY(), box.getMaxZ());
-            double reachLimit = plugin.getConfig().getDouble("checks.reach.max-distance", 3.4);
-            if (distance > reachLimit) {
-                plugin.recordBehaviorFlag(attacker, "reach",
-                        String.format("%.2f blocks to target hitbox (limit %.2f)",
-                                distance, reachLimit));
-            }
         }
 
         if (event.getEntity() instanceof Player victim && attacker != victim) {
@@ -211,24 +217,59 @@ final class BehavioralChecks implements Listener {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
         if (event instanceof PlayerTeleportEvent) {
             movementSamples.remove(player.getUniqueId());
             return;
         }
+        Location from = event.getFrom();
+        Location to = event.getTo();
+        if (to == null || !from.getWorld().equals(to.getWorld())) {
+            movementSamples.remove(player.getUniqueId());
+            waterWalkTicks.remove(player.getUniqueId());
+            spiderTicks.remove(player.getUniqueId());
+            return;
+        }
+
+        if (isWaterWalkCandidate(player, to)) {
+            int ticks = waterWalkTicks.merge(player.getUniqueId(), 1, Integer::sum);
+            if (ticks >= plugin.getConfig().getInt("checks.jesus.minimum-surface-moves", 8)) {
+                event.setTo(from);
+                plugin.recordBehaviorFlag(player, "jesus", ticks + " consecutive moves over water");
+                waterWalkTicks.put(player.getUniqueId(), 0);
+                return;
+            }
+        } else {
+            waterWalkTicks.remove(player.getUniqueId());
+        }
+
         if (isMovementExempt(player)) {
             movementSamples.remove(player.getUniqueId());
             return;
         }
 
-        Location from = event.getFrom();
-        Location to = event.getTo();
-        if (to == null || !from.getWorld().equals(to.getWorld())) {
+        if (!player.hasPermission("serveranticheat.bypass.movement")
+                && intersectsSolidBlock(player, to)) {
+            event.setTo(from);
+            plugin.recordBehaviorFlag(player, "noclip", "attempted movement intersected a solid block");
             movementSamples.remove(player.getUniqueId());
             return;
         }
+
+        if (isSpiderCandidate(player, to)) {
+            int ticks = spiderTicks.merge(player.getUniqueId(), 1, Integer::sum);
+            if (ticks >= plugin.getConfig().getInt("checks.spider.minimum-wall-climb-moves", 8)) {
+                event.setTo(from);
+                plugin.recordBehaviorFlag(player, "spider", ticks + " upward moves against a solid wall");
+                spiderTicks.put(player.getUniqueId(), 0);
+                return;
+            }
+        } else {
+            spiderTicks.remove(player.getUniqueId());
+        }
+
         double dx = to.getX() - from.getX();
         double dz = to.getZ() - from.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
@@ -256,8 +297,27 @@ final class BehavioralChecks implements Listener {
         double speed = blocksPerSecond(samples.movements, now, speedWindow, false, false);
         double speedLimit = plugin.getConfig().getDouble("checks.speed.max-blocks-per-second", 12.0);
         if (speed >= speedLimit) {
-            recordRate(player, "speed", "checks.speed", 1, 2,
-                    String.format("%.1f blocks/second", speed));
+            event.setTo(from);
+            plugin.recordBehaviorFlag(player, "speed",
+                    String.format("%.1f blocks/second (limit %.1f)", speed, speedLimit));
+            samples.movements.clear();
+            return;
+        }
+
+        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+        public void onFallDamage(EntityDamageEvent event) {
+            if (!(event.getEntity() instanceof Player player)
+                    || event.getCause() != EntityDamageEvent.DamageCause.FALL
+                    || player.hasPermission("serveranticheat.bypass.movement")) {
+                return;
+            }
+            double minimumFallDistance = plugin.getConfig().getDouble("checks.no-fall.minimum-fall-distance", 8.0);
+            double minimumBaseDamage = plugin.getConfig().getDouble("checks.no-fall.minimum-base-damage", 2.0);
+            if (player.getFallDistance() >= minimumFallDistance && event.getDamage() < minimumBaseDamage) {
+                plugin.recordBehaviorFlag(player, "no-fall",
+                        String.format("%.1f blocks fall with %.1f base damage",
+                                player.getFallDistance(), event.getDamage()));
+            }
         }
 
         double strafeSpeed = blocksPerSecond(samples.movements, now, speedWindow, true, false);
@@ -280,6 +340,8 @@ final class BehavioralChecks implements Listener {
         movementSamples.remove(playerId);
         recentPlayerHits.remove(playerId);
         bowShots.values().removeIf(shot -> shot.shooterId.equals(playerId));
+        waterWalkTicks.remove(playerId);
+        spiderTicks.remove(playerId);
     }
 
     void clear() {
@@ -287,6 +349,8 @@ final class BehavioralChecks implements Listener {
         movementSamples.clear();
         bowShots.clear();
         recentPlayerHits.clear();
+        waterWalkTicks.clear();
+        spiderTicks.clear();
     }
 
     void pruneTransientState() {
@@ -328,6 +392,119 @@ final class BehavioralChecks implements Listener {
                 || player.hasPotionEffect(PotionEffectType.SLOW_FALLING)
                 || player.getLocation().getBlock().isLiquid()
                 || player.getEyeLocation().getBlock().isLiquid();
+    }
+
+    private double distanceToTargetBox(Player attacker, Player target) {
+        BoundingBox box = target.getBoundingBox();
+        Location eye = attacker.getEyeLocation();
+        return BehaviorMetrics.distanceToBox(
+                eye.getX(), eye.getY(), eye.getZ(),
+                box.getMinX(), box.getMinY(), box.getMinZ(),
+                box.getMaxX(), box.getMaxY(), box.getMaxZ());
+    }
+
+    private boolean intersectsSolidBlock(Player player, Location destination) {
+        BoundingBox playerBox = player.getBoundingBox().clone().shift(
+                destination.getX() - player.getX(),
+                destination.getY() - player.getY(),
+                destination.getZ() - player.getZ());
+        for (int x = playerBox.getMin().getBlockX(); x <= playerBox.getMax().getBlockX(); x++) {
+            for (int y = playerBox.getMin().getBlockY(); y <= playerBox.getMax().getBlockY(); y++) {
+                for (int z = playerBox.getMin().getBlockZ(); z <= playerBox.getMax().getBlockZ(); z++) {
+                    if (!destination.getWorld().isChunkLoaded(x >> 4, z >> 4)) {
+                        continue;
+                    }
+                    var block = destination.getWorld().getBlockAt(x, y, z);
+                    if (block.getCollisionShape().overlaps(playerBox)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean isWaterWalkCandidate(Player player, Location location) {
+        if (player.hasPermission("serveranticheat.bypass.movement")
+                || player.getAllowFlight()
+                || player.isFlying()
+                || player.isSwimming()
+                || player.isInsideVehicle()
+                || player.getGameMode() == GameMode.CREATIVE
+                || player.getGameMode() == GameMode.SPECTATOR
+                || player.hasPotionEffect(PotionEffectType.SPEED)) {
+            return false;
+        }
+        var feet = location.clone().add(0, -0.05, 0).getBlock();
+        var below = location.clone().add(0, -0.2, 0).getBlock();
+        return feet.isPassable()
+                && (below.getType() == Material.WATER || below.getType() == Material.BUBBLE_COLUMN)
+                && Math.abs(location.getY() - player.getLocation().getY()) < 0.1;
+    }
+
+    private boolean isSpiderCandidate(Player player, Location destination) {
+        if (player.hasPermission("serveranticheat.bypass.movement")
+                || player.isOnGround()
+                || player.isClimbing()
+                || player.isSwimming()
+                || player.isInsideVehicle()
+                || player.isFlying()
+                || player.getAllowFlight()
+                || player.getGameMode() == GameMode.CREATIVE
+                || player.getGameMode() == GameMode.SPECTATOR
+                || player.hasPotionEffect(PotionEffectType.LEVITATION)
+                || player.hasPotionEffect(PotionEffectType.JUMP_BOOST)) {
+            return false;
+        }
+        Location from = player.getLocation();
+        if (destination.getY() - from.getY() < 0.08) {
+            return false;
+        }
+        BoundingBox box = player.getBoundingBox().clone().shift(
+                destination.getX() - player.getX(),
+                destination.getY() - player.getY(),
+                destination.getZ() - player.getZ());
+        int minX = box.getMin().getBlockX() - 1;
+        int maxX = box.getMax().getBlockX() + 1;
+        int minY = box.getMin().getBlockY();
+        int maxY = box.getMax().getBlockY();
+        int minZ = box.getMin().getBlockZ() - 1;
+        int maxZ = box.getMax().getBlockZ() + 1;
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    if (!destination.getWorld().isChunkLoaded(x >> 4, z >> 4)) {
+                        continue;
+                    }
+                    var block = destination.getWorld().getBlockAt(x, y, z);
+                    if (!block.getCollisionShape().getBoundingBoxes().isEmpty()
+                            && (x < box.getMin().getBlockX() || x > box.getMax().getBlockX()
+                            || z < box.getMin().getBlockZ() || z > box.getMax().getBlockZ())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean exceedsRate(Player player, String check, String configPath,
+            int defaultLimit, double defaultWindowSeconds) {
+        long now = System.nanoTime();
+        long windowNanos = secondsToNanos(plugin.getConfig().getDouble(
+                configPath + ".window-seconds", defaultWindowSeconds));
+        int limit = Math.max(1, plugin.getConfig().getInt(configPath + ".max-events", defaultLimit));
+        ArrayDeque<Long> samples = actionSamples
+                .computeIfAbsent(player.getUniqueId(), ignored -> new HashMap<>())
+                .computeIfAbsent(check, ignored -> new ArrayDeque<>());
+        while (!samples.isEmpty() && now - samples.peekFirst() > windowNanos) {
+            samples.removeFirst();
+        }
+        if (samples.size() >= limit) {
+            return true;
+        }
+        samples.addLast(now);
+        return false;
     }
 
     private Player attackingPlayer(Entity damager) {

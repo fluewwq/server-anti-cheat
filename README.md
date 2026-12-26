@@ -65,6 +65,26 @@ Configure `xray.auto-configure-paper: false` to disable automatic file edits. `/
 
 Paper Anti-Xray prevents common ore ESP by obfuscating chunk data before it reaches clients; it cannot protect every block or defeat every inference method, such as locating ores by mining patterns or exploiting unrelated server/client bugs. Read Paper's [Anti-Xray documentation](https://docs.papermc.io/paper/anti-xray/) before customizing it. Aegis Veil requires Paper; it cannot provide this feature on Spigot or another server implementation.
 
+## Requested basic checks
+
+| Check | What this suite can observe | Action |
+| --- | --- | --- |
+| Fly | Sustained unauthorized hover/ascent | Setback; repeated violations can kick |
+| Speed | Excess horizontal movement over the configured sample | Set movement back for that move and alert |
+| Reach | Melee hit farther than the configured target-hitbox distance | Cancel hit and alert |
+| KillAura | Fast/accurate melee and repeated target changes | Alert heuristic; not proof |
+| NoFall | Only a long-fall damage event with abnormally low base damage | Alert; a fall with no server damage event is not detectable here |
+| FastBreak | Block-break event rate above configured maximum | Cancel break and alert |
+| FastPlace | Block-place event rate above configured maximum | Cancel placement and alert |
+| Jesus | Repeated stable horizontal moves over water without normal swimming | Set movement back and alert |
+| Spider | Repeated upward moves alongside solid walls without normal climbing | Set movement back and alert |
+| NoClip | Requested movement whose player bounding box overlaps solid blocks | Set movement back and alert |
+| BadPackets | Raw malformed packet data | Not available through Paper's normal event API; requires packet-level integration |
+| Dupe | Invalid raw inventory transaction packets or exploit-specific state | Not reliably available through normal Paper events; Paper validates inventory transactions itself |
+| XRay | Common hidden-ore visibility | Paper Anti-Xray obfuscation through Aegis Veil |
+
+Movement and action cutoffs are configurable and can conflict with custom mechanics, lag, or unusual terrain. Try these checks with your gameplay plugins and representative players before relying on setbacks or enabling automatic kicks.
+
 ## Configuration
 
 `plugins/ServerAntiCheat/config.yml`:
@@ -154,7 +174,7 @@ checks:
 
 ## Limitations
 
-This is a best-effort collection of Paper-event heuristics, **not an exhaustive anti-cheat and not a packet-level replacement for a mature anti-cheat such as Grim**. Paper does not expose enough trustworthy client movement/packet data here to reliably detect no-fall, anti-hunger, no-push, timer packet manipulation, every strafe/no-slow implementation, inventory automation, or all forms of aim assistance. Rate and damage anomalies do not identify the cheat that caused them. Paper Anti-Xray helps prevent common ore ESP, but it does not block every form of ESP or X-ray inference. The plugin cannot identify client software or guarantee protection from every cheat. Do not treat a single heuristic alert as proof; test thresholds with your server version, latency, plugins, and game modes before enabling kicks.
+This is a best-effort collection of Paper-event heuristics, **not an exhaustive anti-cheat and not a packet-level replacement for a mature anti-cheat such as Grim**. Paper does not expose enough trustworthy client movement/packet data here to reliably detect no-fall when there is no server damage event, anti-hunger, no-push, malformed raw packets, exploit-specific inventory transaction manipulation, timer packet manipulation, every strafe/no-slow implementation, or all forms of aim assistance. Rate and damage anomalies do not identify the cheat that caused them. Paper Anti-Xray helps prevent common ore ESP, but it does not block every form of ESP or X-ray inference. The plugin cannot identify client software or guarantee protection from every cheat. Do not treat a single heuristic alert as proof; test thresholds with your server version, latency, plugins, and game modes before enabling kicks.
 
 ## Checks and local tests
 

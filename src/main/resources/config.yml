@@ -68,3 +68,10 @@ checks:
   inventory-automation:
     window-seconds: 2
     max-events: 60
+  no-fall:
+    minimum-fall-distance: 8.0
+    minimum-base-damage: 2.0
+  jesus:
+    minimum-surface-moves: 8
+  spider:
+    minimum-wall-climb-moves: 8
