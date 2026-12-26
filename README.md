@@ -8,7 +8,7 @@ The modules ship together in **one plugin jar** so installing and updating the s
 
 - **Aegis Vanguard** — melee aim/rate, reach, autoclicker timing, target-switching, mace/bow damage, and velocity-response signals.
 - **Aegis Warden** — flight setback plus movement, speed, airborne movement, timer-like event rate, and item-use movement signals.
-- **Aegis Veil** — merges Paper Anti-Xray settings into `config/paper-world-defaults.yml`; this uses Paper's native chunk obfuscation, not a separately bundled anti-xray engine.
+- **Aegis Veil** — custom ore-mining-pattern heuristics plus safe setup of Paper Anti-Xray in `config/paper-world-defaults.yml`; the actual chunk obfuscation uses Paper's native engine.
 - **Aegis Bastion** — block action, scaffold-like placement, inventory, crystal, anchor, totem signals and staff alerts/moderation commands.
 
 These are named feature modules, not four separate plugin jars.
@@ -59,11 +59,13 @@ The command has the aliases `/aegis` and `/serveranticheat`. Operators receive t
 
 ## Aegis Veil: automatic X-ray setup
 
-At startup, Aegis Veil safely edits the Paper-generated `config/paper-world-defaults.yml` under the root `anticheat.anti-xray` section. It enables engine mode 2, disables the permission bypass, enables commonly mined overworld and Nether ores as hidden blocks, and ensures normal stone/deepslate/netherrack replacements. It updates only those settings, keeps existing unrelated keys and comments, and backs up the original file before its first edit. The automatic settings target Paper's world defaults; world-specific overrides may still need updating individually.
+At startup, Aegis Veil safely edits the Paper-generated `config/paper-world-defaults.yml` under the root `anticheat.anti-xray` section. It enables engine mode 2, disables the permission bypass, enables commonly mined overworld and Nether ores as hidden blocks, and ensures normal stone/deepslate/netherrack replacements. This configuration installer and the ore-mining heuristic are custom code in this project; the actual chunk-data obfuscation engine is Paper's built-in implementation, not a reimplementation of Paper internals. It updates only those settings, keeps existing unrelated keys and comments, and backs up the original file before its first edit. The automatic settings target Paper's world defaults; world-specific overrides may still need updating individually.
 
 Configure `xray.auto-configure-paper: false` to disable automatic file edits. `/sac xray install` reapplies the managed settings and reports any error. Configure `xray.max-block-height` as a positive multiple of 16. The managed `use-permission: false` setting means even players with Paper's Anti-Xray bypass permission do not bypass obfuscation.
 
 Paper Anti-Xray prevents common ore ESP by obfuscating chunk data before it reaches clients; it cannot protect every block or defeat every inference method, such as locating ores by mining patterns or exploiting unrelated server/client bugs. Read Paper's [Anti-Xray documentation](https://docs.papermc.io/paper/anti-xray/) before customizing it. Aegis Veil requires Paper; it cannot provide this feature on Spigot or another server implementation.
+
+Aegis Veil also tracks up to 4,096 recent stone-like blocks and distinct nearby diamond, emerald, and ancient-debris ore clusters per player in a rolling window. It alerts staff when both the ore-vein count and vein-to-stone rate exceed configured thresholds. This is a **custom statistical signal only**—it does not cancel mining or kick players, and it cannot prove X-ray use. Lucky caves, custom worlds, and mining plugins can resemble the signal.
 
 ## Requested basic checks
 
@@ -93,6 +95,13 @@ Movement and action cutoffs are configurable and can conflict with custom mechan
 xray:
   auto-configure-paper: true
   max-block-height: 320
+  mining-check:
+    enabled: true
+    maximum-y: 64
+    window-minutes: 10
+    minimum-stone-blocks: 128
+    minimum-valuable-veins: 5
+    minimum-veins-per-stone: 0.025
 
 combat:
   window-seconds: 3
@@ -178,7 +187,7 @@ This is a best-effort collection of Paper-event heuristics, **not an exhaustive 
 
 ## Checks and local tests
 
-The configured checks include melee aim/rate, flight, speed, airborne strafe, no-slow movement, timer-like movement update rate, reach, autoclicker timing, multi-target combat, scaffold-like placement, rapid breaking/placing, inventory click rate, crystal/anchor/totem rates, velocity response, mace damage, and bow damage. Each is a behavioral signal with known blind spots and false-positive risks.
+The configured checks include melee aim/rate, flight, speed, airborne strafe, no-slow movement, timer-like movement update rate, reach, autoclicker timing, multi-target combat, scaffold-like placement, rapid breaking/placing, inventory click rate, crystal/anchor/totem rates, velocity response, mace damage, bow damage, and the custom Aegis Veil ore-mining-pattern signal. Each is a behavioral signal with known blind spots and false-positive risks.
 
 Run the dependency-free math tests with:
 

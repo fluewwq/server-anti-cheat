@@ -25,3 +25,6 @@ permissions:
   serveranticheat.bypass.combat:
     description: Exempt a player from combat range heuristics.
     default: false
+  serveranticheat.bypass.xray:
+    description: Exempt a player from Aegis Veil mining-pattern alerts.
+    default: false

@@ -233,9 +233,10 @@ final class BehavioralChecks implements Listener {
             return;
         }
 
-        if (isWaterWalkCandidate(player, to)) {
+        if (isWaterWalkCandidate(player, from, to)) {
             int ticks = waterWalkTicks.merge(player.getUniqueId(), 1, Integer::sum);
-            if (ticks >= plugin.getConfig().getInt("checks.jesus.minimum-surface-moves", 8)) {
+            if (ticks >= Math.max(1,
+                    plugin.getConfig().getInt("checks.jesus.minimum-surface-moves", 8))) {
                 event.setTo(from);
                 plugin.recordBehaviorFlag(player, "jesus", ticks + " consecutive moves over water");
                 waterWalkTicks.put(player.getUniqueId(), 0);
@@ -260,7 +261,8 @@ final class BehavioralChecks implements Listener {
 
         if (isSpiderCandidate(player, to)) {
             int ticks = spiderTicks.merge(player.getUniqueId(), 1, Integer::sum);
-            if (ticks >= plugin.getConfig().getInt("checks.spider.minimum-wall-climb-moves", 8)) {
+            if (ticks >= Math.max(1,
+                    plugin.getConfig().getInt("checks.spider.minimum-wall-climb-moves", 8))) {
                 event.setTo(from);
                 plugin.recordBehaviorFlag(player, "spider", ticks + " upward moves against a solid wall");
                 spiderTicks.put(player.getUniqueId(), 0);
@@ -424,22 +426,28 @@ final class BehavioralChecks implements Listener {
         return false;
     }
 
-    private boolean isWaterWalkCandidate(Player player, Location location) {
+    private boolean isWaterWalkCandidate(Player player, Location from, Location location) {
         if (player.hasPermission("serveranticheat.bypass.movement")
                 || player.getAllowFlight()
                 || player.isFlying()
+                || player.isGliding()
                 || player.isSwimming()
                 || player.isInsideVehicle()
                 || player.getGameMode() == GameMode.CREATIVE
                 || player.getGameMode() == GameMode.SPECTATOR
-                || player.hasPotionEffect(PotionEffectType.SPEED)) {
+                || player.hasPotionEffect(PotionEffectType.SPEED)
+                || player.hasPotionEffect(PotionEffectType.LEVITATION)
+                || player.hasPotionEffect(PotionEffectType.SLOW_FALLING)
+                || player.hasPotionEffect(PotionEffectType.JUMP_BOOST)) {
             return false;
         }
         var feet = location.clone().add(0, -0.05, 0).getBlock();
         var below = location.clone().add(0, -0.2, 0).getBlock();
+        double horizontalMotion = Math.hypot(location.getX() - from.getX(), location.getZ() - from.getZ());
         return feet.isPassable()
                 && (below.getType() == Material.WATER || below.getType() == Material.BUBBLE_COLUMN)
-                && Math.abs(location.getY() - player.getLocation().getY()) < 0.1;
+                && horizontalMotion > 0.03
+                && Math.abs(location.getY() - from.getY()) < 0.08;
     }
 
     private boolean isSpiderCandidate(Player player, Location destination) {

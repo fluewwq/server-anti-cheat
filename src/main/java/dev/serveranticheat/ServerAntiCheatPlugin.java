@@ -34,6 +34,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
     private final Map<UUID, Map<String, BehaviorViolation>> behaviorViolations = new HashMap<>();
     private final Set<UUID> mutedAlerts = new HashSet<>();
     private BehavioralChecks behavioralChecks;
+    private AegisVeilMiningCheck veilMiningCheck;
     private String xrayInstallStatus = "Not yet configured.";
 
     @Override
@@ -47,6 +48,8 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
         getServer().getPluginManager().registerEvents(this, this);
         behavioralChecks = new BehavioralChecks(this);
         getServer().getPluginManager().registerEvents(behavioralChecks, this);
+        veilMiningCheck = new AegisVeilMiningCheck(this);
+        getServer().getPluginManager().registerEvents(veilMiningCheck, this);
         Objects.requireNonNull(getCommand("sac"), "sac command missing from plugin.yml").setExecutor(this);
         for (Player player : Bukkit.getOnlinePlayers()) {
             initializeFlyState(player);
@@ -117,6 +120,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
         flyStates.remove(event.getPlayer().getUniqueId());
         behaviorViolations.remove(event.getPlayer().getUniqueId());
         behavioralChecks.removePlayer(event.getPlayer().getUniqueId());
+        veilMiningCheck.removePlayer(event.getPlayer().getUniqueId());
         mutedAlerts.remove(event.getPlayer().getUniqueId());
     }
 
@@ -336,6 +340,14 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
     }
 
     void recordBehaviorFlag(Player player, String check, String evidence) {
+        recordBehaviorSignal(player, check, evidence, true);
+    }
+
+    void recordBehaviorAlert(Player player, String check, String evidence) {
+        recordBehaviorSignal(player, check, evidence, false);
+    }
+
+    private void recordBehaviorSignal(Player player, String check, String evidence, boolean kickAllowed) {
         long now = System.currentTimeMillis();
         Map<String, BehaviorViolation> checks = behaviorViolations.computeIfAbsent(
                 player.getUniqueId(), ignored -> new HashMap<>());
@@ -351,7 +363,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
         getLogger().warning(details + " [VL " + violation.violationLevel + "]");
         notifyStaff("§c[AntiCheat] §f" + details + " §7(VL " + violation.violationLevel + ")");
 
-        int kickLevel = getConfig().getInt("checks.kick-violation-level", 0);
+        int kickLevel = kickAllowed ? getConfig().getInt("checks.kick-violation-level", 0) : 0;
         if (kickLevel > 0 && violation.violationLevel >= kickLevel) {
             player.kickPlayer("Repeated suspicious behavior detected: " + check + ".");
             behaviorViolations.remove(player.getUniqueId());
@@ -366,6 +378,7 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
         combatStates.clear();
         behaviorViolations.clear();
         behavioralChecks.clear();
+        veilMiningCheck.clear();
         flyStates.clear();
         for (Player player : Bukkit.getOnlinePlayers()) {
             initializeFlyState(player);
@@ -376,7 +389,8 @@ public final class ServerAntiCheatPlugin extends JavaPlugin implements Listener 
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 1 && args[0].equalsIgnoreCase("modules")) {
             sender.sendMessage("§6Aegis modules: §fVanguard §7(combat), §fWarden §7(movement), "
-                    + "§fVeil §7(Paper Anti-Xray), §fBastion §7(behavior alerts)");
+                    + "§fVeil §7(Paper Anti-Xray and custom ore-mining alerts), "
+                    + "§fBastion §7(behavior alerts)");
             return true;
         }
 

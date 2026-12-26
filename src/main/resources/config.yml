@@ -9,6 +9,13 @@ combat:
 xray:
   auto-configure-paper: true
   max-block-height: 320
+  mining-check:
+    enabled: true
+    maximum-y: 64
+    window-minutes: 10
+    minimum-stone-blocks: 128
+    minimum-valuable-veins: 5
+    minimum-veins-per-stone: 0.025
 fly:
   hover-ticks: 12
   upward-ticks: 15
