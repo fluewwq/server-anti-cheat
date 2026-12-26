@@ -304,22 +304,6 @@ final class BehavioralChecks implements Listener {
             return;
         }
 
-        @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-        public void onFallDamage(EntityDamageEvent event) {
-            if (!(event.getEntity() instanceof Player player)
-                    || event.getCause() != EntityDamageEvent.DamageCause.FALL
-                    || player.hasPermission("serveranticheat.bypass.movement")) {
-                return;
-            }
-            double minimumFallDistance = plugin.getConfig().getDouble("checks.no-fall.minimum-fall-distance", 8.0);
-            double minimumBaseDamage = plugin.getConfig().getDouble("checks.no-fall.minimum-base-damage", 2.0);
-            if (player.getFallDistance() >= minimumFallDistance && event.getDamage() < minimumBaseDamage) {
-                plugin.recordBehaviorFlag(player, "no-fall",
-                        String.format("%.1f blocks fall with %.1f base damage",
-                                player.getFallDistance(), event.getDamage()));
-            }
-        }
-
         double strafeSpeed = blocksPerSecond(samples.movements, now, speedWindow, true, false);
         double strafeLimit = plugin.getConfig().getDouble("checks.strafe.max-air-blocks-per-second", 10.0);
         if (strafeSpeed >= strafeLimit) {
@@ -332,6 +316,22 @@ final class BehavioralChecks implements Listener {
         if (noSlowSpeed >= noSlowLimit) {
             recordRate(player, "no-slow", "checks.no-slow", 1, 2,
                     String.format("%.1f blocks/second while using an item", noSlowSpeed));
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onFallDamage(EntityDamageEvent event) {
+        if (!(event.getEntity() instanceof Player player)
+                || event.getCause() != EntityDamageEvent.DamageCause.FALL
+                || player.hasPermission("serveranticheat.bypass.movement")) {
+            return;
+        }
+        double minimumFallDistance = plugin.getConfig().getDouble("checks.no-fall.minimum-fall-distance", 8.0);
+        double minimumBaseDamage = plugin.getConfig().getDouble("checks.no-fall.minimum-base-damage", 2.0);
+        if (player.getFallDistance() >= minimumFallDistance && event.getDamage() < minimumBaseDamage) {
+            plugin.recordBehaviorFlag(player, "no-fall",
+                    String.format("%.1f blocks fall with %.1f base damage",
+                            player.getFallDistance(), event.getDamage()));
         }
     }
 
