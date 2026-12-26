@@ -1,0 +1,30 @@
+name: ServerAntiCheat
+version: '${project.version}'
+main: dev.serveranticheat.ServerAntiCheatPlugin
+api-version: '1.21.11'
+description: A modular Paper anti-cheat suite with configurable checks and Paper Anti-Xray setup.
+author: fluewwq
+commands:
+  sac:
+    description: ServerAntiCheat moderation commands.
+    usage: /sac <modules|xray|alerts|check|reload>
+    aliases: [aegis, serveranticheat]
+permissions:
+  serveranticheat.alerts:
+    description: Receive ServerAntiCheat detection alerts.
+    default: op
+  serveranticheat.admin:
+    description: View violation levels and reload ServerAntiCheat.
+    default: op
+  serveranticheat.bypass.fly:
+    description: Exempt a player from the flight heuristic.
+    default: false
+  serveranticheat.bypass.movement:
+    description: Exempt a player from movement rate heuristics.
+    default: false
+  serveranticheat.bypass.combat:
+    description: Exempt a player from combat range heuristics.
+    default: false
+  serveranticheat.bypass.xray:
+    description: Exempt a player from Aegis Veil mining-pattern alerts.
+    default: false
